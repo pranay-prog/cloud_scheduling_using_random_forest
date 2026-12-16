@@ -88,3 +88,28 @@ Each figure is saved as PNG (slides) and PDF (LaTeX).
   informative features (level 4) the corrected C²ₛ still under-estimates the
   true value because the runtime mixture is not log-normal.
 * The exponential tail is an approximation; see E4 for where it holds.
+
+## Final model: UA-GGk with C1–C4
+
+Policy `v3` in `uagk/policies.py` is the final planner. Each component can be switched off for ablation (`v3_noC1`, `v3_noC2`, `v3_noC3`; `v2` = without C4).
+
+| | Idea | Where in code |
+|---|---|---|
+| C1 | Distribution-free service variability: smearing forest for E[S\|x], raw-scale residual-variance forest for Var(S\|x), empirical ratio pool for tail samples (no log-normal back-transform) | `oracle.py` |
+| C2 | Change-aware characterisation: Poisson GLR change detector on arrivals and on predicted work; λ upper confidence bound | `ModelPolicy._arrival_stats_cp`, `poisson_glr_split` |
+| C3 | Adaptive conformal inference on the tail-SLA queueing budget, updated from observed violations | `ModelPolicy._aci_update` |
+| C4 | Occupancy-aware offered load: expected busy servers at t + T_boot + T_ctrl from the M/G/∞ transient mean, using residual runtimes of requests in service | `ModelPolicy._occupancy_load` |
+
+Also added: `ForecastACIPolicy` (`bacc`), a BACC-style forecast + ACI baseline.
+
+### Real-trace evaluation (Alibaba cluster-trace-v2018)
+
+Download `batch_task.tar.gz` from https://github.com/alibaba/clusterdata (cluster-trace-v2018), extract `batch_task.csv`, then:
+
+```bash
+python experiments/run_trace.py path/to/batch_task.csv --cache trace_cache.npz --regime interactive
+python experiments/run_trace.py path/to/batch_task.csv --cache trace_cache.npz --regime batch
+# add --sweep for cost-weight / utilisation sweeps
+```
+
+The RF is trained on trace days 0–1 and tested on days 2–7. `interactive` compresses time 175× (4 s SLA, 10 s boot); `batch` uses real time (60 s boot, 720 s SLA). See `uagk/trace.py`.
