@@ -113,3 +113,14 @@ python experiments/run_trace.py path/to/batch_task.csv --cache trace_cache.npz -
 ```
 
 The RF is trained on trace days 0–1 and tested on days 2–7. `interactive` compresses time 175× (4 s SLA, 10 s boot); `batch` uses real time (60 s boot, 720 s SLA). See `uagk/trace.py`.
+
+## Interactive demo
+
+```bash
+pip install streamlit altair
+streamlit run app.py        # on Windows you can also double-click run_demo.bat
+```
+
+Tabs: **Live comparison** (pick traffic, autoscalers and settings, then watch VMs and SLA misses over time),
+**Inside UA-GGk** (change points, rate estimate, predicted vs actual busy VMs, Cs² estimate, adaptive SLA budget),
+**Real data** (Alibaba trace results; reads `base_results/q2/*.csv` if present) and **How it works**.
