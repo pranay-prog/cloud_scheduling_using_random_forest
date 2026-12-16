@@ -53,6 +53,10 @@ class Prediction:
     mean: np.ndarray     # E[S|x]
     var: np.ndarray      # Var(S|x)
     p95: np.ndarray
+    # v2 / C1: distribution-free moments on the raw time scale (no log-normal back-transform)
+    z_pool: np.ndarray = None      # out-of-bag ratio pool S / S_hat (empirical predictive shape)
+    mean_e: np.ndarray = None      # E[S|x] = exp(mu(x)) * smear(x)   (nonparametric retransformation)
+    var_e: np.ndarray = None       # Var(S|x) = E[(S - S_hat)^2 | x]  (raw-scale residual forest)
 
 
 class ServiceOracle:
@@ -64,24 +68,51 @@ class ServiceOracle:
             max_features=0.7, n_jobs=1, random_state=seed)
         self.rf_s2 = RandomForestRegressor(
             n_estimators=80, min_samples_leaf=60, max_features=0.7, n_jobs=1,
-            random_state=seed + 1)
+            oob_score=True, random_state=seed + 1)
+        self.z_pool = None
+        self.rf_sm = RandomForestRegressor(
+            n_estimators=80, min_samples_leaf=60, max_features=0.7, n_jobs=1,
+            oob_score=True, random_state=seed + 2)
+        self.rf_v = RandomForestRegressor(
+            n_estimators=80, min_samples_leaf=60, max_features=0.7, n_jobs=1,
+            random_state=seed + 3)
+
+    def _features(self, jobs) -> np.ndarray:
+        return featurize(jobs, self.level)
 
     def fit(self, jobs: Jobs):
-        X = featurize(jobs, self.level)
+        X = self._features(jobs)
         y = np.log(jobs.s_true)
         self.rf_mu.fit(X, y)
         resid2 = (y - self.rf_mu.oob_prediction_) ** 2
         self.rf_s2.fit(X, resid2)
+        # C1 (distribution-free, raw time scale):
+        #  1. smearing forest: E[exp(log S - mu_oob) | x]  -> S_hat(x) = exp(mu(x)) * smear(x)
+        #     (nonparametric retransformation; no exp(sigma^2/2) term that explodes on heavy tails)
+        #  2. variance forest on raw squared out-of-bag residuals (S - S_hat_oob)^2 -> E[sigma^2(x)],
+        #     exactly the second term of the law of total variance
+        #  3. ratio pool S / S_hat_oob: the empirical predictive shape used for tail probabilities
+        s_true = np.exp(y)
+        r = np.exp(y - self.rf_mu.oob_prediction_)
+        self.rf_sm.fit(X, r)
+        s_hat_oob = np.exp(self.rf_mu.oob_prediction_) * np.maximum(self.rf_sm.oob_prediction_, 1e-6)
+        self.rf_v.fit(X, (s_true - s_hat_oob) ** 2)
+        ratio = s_true / s_hat_oob
+        self.z_pool = np.sort(ratio[np.isfinite(ratio)])
         return self
 
     def predict(self, jobs: Jobs) -> Prediction:
-        X = featurize(jobs, self.level)
+        X = self._features(jobs)
         mu = self.rf_mu.predict(X)
         s2 = np.maximum(self.rf_s2.predict(X), 1e-4)
         mean = np.exp(mu + 0.5 * s2)
         var = np.expm1(s2) * np.exp(2 * mu + s2)
         p95 = np.exp(mu + 1.6449 * np.sqrt(s2))
-        return Prediction(mu, s2, mean, var, p95)
+        mean_e = var_e = None
+        if self.z_pool is not None and len(self.z_pool):
+            mean_e = np.exp(mu) * np.maximum(self.rf_sm.predict(X), 1e-6)
+            var_e = np.maximum(self.rf_v.predict(X), 0.0)
+        return Prediction(mu, s2, mean, var, p95, self.z_pool, mean_e, var_e)
 
 
 def training_jobs(seed: int, n: int = 6000, noise_scale: float = 1.0) -> Jobs:
@@ -104,6 +135,11 @@ def evaluate(oracle: ServiceOracle, jobs: Jobs) -> dict:
     cs2_true = s.var() / s.mean() ** 2
     cs2_naive = p.mean.var() / p.mean.mean() ** 2
     cs2_corr = (p.mean.var() + p.var.mean()) / p.mean.mean() ** 2
-    return dict(r2=r2, r2_log=r2_log, mae=float(np.mean(np.abs(s - p.mean))),
-                cover90=cover90, cs2_true=cs2_true, cs2_naive=cs2_naive,
-                cs2_corrected=cs2_corr)
+    out = dict(r2=r2, r2_log=r2_log, mae=float(np.mean(np.abs(s - p.mean))),
+               cover90=cover90, cs2_true=cs2_true, cs2_naive=cs2_naive,
+               cs2_corrected=cs2_corr)
+    if p.mean_e is not None:
+        out["cs2_empirical"] = (p.mean_e.var() + p.var_e.mean()) / p.mean_e.mean() ** 2
+        lo, hi = np.quantile(p.z_pool, [0.05, 0.95])
+        out["cover90_emp"] = float(np.mean((s >= p.mean_e * lo) & (s <= p.mean_e * hi)))
+    return out

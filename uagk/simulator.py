@@ -61,6 +61,13 @@ class Obs:
     booting: int
     retiring: int
     util: float                  # time-averaged busy fraction over last interval
+    # v2 / C3 feedback: end-to-end latencies of jobs that finished since the last
+    # control step, and arrivals dropped since then (both count toward the SLA)
+    new_resp: np.ndarray = None
+    new_drops: int = 0
+    # C4: requests in service (job indices) and how long each has been running
+    busy_idx: np.ndarray = None
+    busy_age: np.ndarray = None
 
 
 @dataclass
@@ -102,6 +109,11 @@ class Cluster:
         self.busy_time = 0.0
         self.last = 0.0
         self.done_t, self.done_s = [], []
+        self.done_resp = []
+        self.in_service = {}
+        self._fb_pos = 0
+        self.n_drops = 0
+        self._fb_drops = 0
         self.marks = {}
         self.k_trace = []
         self.actions = 0
@@ -174,17 +186,21 @@ class Cluster:
             self.buf.append(i)
         else:
             self.dropped[i] = True
+            self.n_drops += 1
 
     def _start(self, i):
         self.busy += 1
         self.start[i] = self.now
+        self.in_service[i] = self.now
         self.push(self.now + self.j.s_true[i], DONE, i)
 
     def _done(self, i):
         self.busy -= 1
         self.end[i] = self.now
+        self.in_service.pop(i, None)
         self.done_t.append(self.now)
         self.done_s.append(self.j.s_true[i])
+        self.done_resp.append(self.now + self.t_store[i] - self.j.t_arr[i])
         if self.retire_pending > 0:
             self.retire_pending -= 1
             self.active -= 1
@@ -256,7 +272,11 @@ class Cluster:
         obs = Obs(t, cfg, self.j.t_arr[lo:hi], slice(lo, hi),
                   np.asarray(self.done_s[d_lo:]), self.t_store[lo:hi],
                   len(self.qp) + len(self.buf), len(self.buf), self.busy,
-                  self.active, self.booting, self.retire_pending, util)
+                  self.active, self.booting, self.retire_pending, util,
+                  np.asarray(self.done_resp[self._fb_pos:]), self.n_drops - self._fb_drops,
+                  np.fromiter(self.in_service.keys(), int, len(self.in_service)),
+                  t - np.fromiter(self.in_service.values(), float, len(self.in_service)))
+        self._fb_pos, self._fb_drops = len(self.done_resp), self.n_drops
         target = self.policy.decide(obs, self.pred)
         if t < cfg.horizon:
             self.scale_to(target)

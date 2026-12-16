@@ -89,3 +89,40 @@ def test_scaling_respects_bounds_and_boot_delay():
     assert (kt[:, 1] + kt[:, 2]).max() <= 12
     # first control step at t=4 orders VMs; none can be active before t=14
     assert kt[kt[:, 0] < 14, 1].max() == 4
+
+
+# ---------------------------------------------------------------- v2 (C1-C3)
+from uagk.policies import poisson_glr_split, ModelPolicy, ModelSpec
+
+
+def test_glr_detects_rate_jump_and_ignores_constant_rate():
+    rng = np.random.default_rng(0)
+    # 20 req/s for 20 s, then 50 req/s for 10 s, window [0, 30]
+    a = np.sort(np.concatenate([rng.uniform(0, 20, 400), rng.uniform(20, 30, 500)]))
+    split, llr = poisson_glr_split(a, 30.0, 30.0)
+    assert llr > 6.0 and abs(split - 20.0) < 1.5
+    b = np.sort(rng.uniform(0, 30, 900))
+    _, llr0 = poisson_glr_split(b, 30.0, 30.0)
+    assert llr0 < 6.0
+
+
+def test_aci_update_tracks_target():
+    pol = ModelPolicy("t", ModelSpec(aci_gamma=1e-3, aci_target=0.05, eps_queue=0.02))
+    cfg = SimConfig()
+
+    class O:  # minimal observation with feedback only
+        def __init__(self, r):
+            self.new_resp, self.new_drops, self.cfg = r, 0, cfg
+
+    pol._aci_update(O(np.full(100, 10.0)))          # all 100 violate -> budget shrinks
+    assert pol.eps_q == pytest.approx(max(1e-4, 0.02 + 1e-3 * (5 - 100)))
+    e = pol.eps_q
+    pol._aci_update(O(np.full(100, 0.5)))           # none violate -> budget grows by gamma*5
+    assert pol.eps_q == pytest.approx(e + 1e-3 * 5)
+
+
+def test_empirical_residuals_fix_cs2_without_features():
+    o = ServiceOracle(level=4, seed=0).fit(training_jobs(0))
+    test = make_jobs(np.random.default_rng(5), np.zeros(15000), MIX_DEFAULT)
+    r = evaluate(o, test)
+    assert abs(r["cs2_empirical"] - r["cs2_true"]) < abs(r["cs2_corrected"] - r["cs2_true"])
