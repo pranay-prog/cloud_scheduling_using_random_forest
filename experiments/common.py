@@ -43,5 +43,9 @@ def run_one(scenario, policy, seed, level=0, noise=1.0, base_rate=20.0, policy_k
         d = np.array(pol.diag)
         out["mean_cs2_est"] = float(d[:, 3].mean())
         out["mean_ca2_est"] = float(d[:, 2].mean())
+        if d.shape[1] > 5:
+            out["mean_eps_q"] = float(d[:, 5].mean())
+            if d.shape[1] > 5 and getattr(pol, 's', None) is not None and pol.s.aci_gamma > 0:
+                out["frac_eps_at_lo"] = float(np.mean(d[:, 5] <= pol.s.aci_lo * 1.0001))
     out["cs2_trace_true"] = float(jobs.s_true.var() / jobs.s_true.mean() ** 2)
     return out
