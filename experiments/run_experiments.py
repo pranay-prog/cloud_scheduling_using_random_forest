@@ -19,7 +19,7 @@ OUT = Path(__file__).resolve().parents[1] / "results"
 ALL_POLICIES = ["static", "hpa", "erlang_c", "proto_emp", "proto_rf",
                 "proposed_mc", "proposed", "no_N1", "no_N2", "no_N3",
                 "v2", "v2_noC1", "v2_noC2", "v2_noC3", "bacc",
-                "v3", "v3_noC1", "v3_noC2", "v3_noC3"]
+                "v3", "v3_noC1", "v3_noC2", "v3_noC3", "c12", "c12_noC1", "c12_noC2"]
 
 
 def _call(kw):
@@ -35,7 +35,7 @@ def grid(stage, seeds):
     if stage == "predictor":       # E2: predictor quality sweep (feature levels)
         return [dict(scenario=sc, policy=p, seed=s, level=lv)
                 for sc in ["steady", "bursty"] for lv in [0, 1, 3, 4]
-                for p in ["proposed", "no_N1", "proto_rf", "v2", "v2_noC1", "v3", "v3_noC1"] for s in S]
+                for p in ["proposed", "no_N1", "proto_rf", "v2", "v2_noC1", "v3", "v3_noC1", "c12", "c12_noC1"] for s in S]
     if stage == "boot":            # E3: boot-delay sweep
         return [dict(scenario="bursty", policy=p, seed=s, t_scale=ts)
                 for ts in [0.0, 10.0, 30.0, 60.0]

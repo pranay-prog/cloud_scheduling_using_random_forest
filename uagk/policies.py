@@ -440,6 +440,13 @@ POLICY_SPECS = {
                             residual="empirical", aci_gamma=5e-4),
     "v2_noC3":    ModelSpec(service="rf_corrected", criterion="tail", backlog="projected",
                             residual="empirical", arrivals="changepoint", lam_ucb_z=1.645),
+    # ---- conference scope (NCMMSCIA 2027): C1 + C2 only, and clean one-at-a-time ablations
+    "c12":        ModelSpec(service="rf_corrected", criterion="tail", backlog="projected",
+                            residual="empirical", arrivals="changepoint", lam_ucb_z=1.645),
+    "c12_noC1":   ModelSpec(service="rf_corrected", criterion="tail", backlog="projected",
+                            residual="lognormal", arrivals="changepoint", lam_ucb_z=1.645),
+    "c12_noC2":   ModelSpec(service="rf_corrected", criterion="tail", backlog="projected",
+                            residual="empirical"),
     "v3":         ModelSpec(service="rf_corrected", criterion="tail", backlog="projected",
                             residual="empirical", arrivals="changepoint", lam_ucb_z=1.645,
                             aci_gamma=5e-4, occupancy=True),
