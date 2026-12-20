@@ -124,3 +124,21 @@ streamlit run app.py        # on Windows you can also double-click run_demo.bat
 Tabs: **Live comparison** (pick traffic, autoscalers and settings, then watch VMs and SLA misses over time),
 **Inside UA-GGk** (change points, rate estimate, predicted vs actual busy VMs, Cs² estimate, adaptive SLA budget),
 **Real data** (Alibaba trace results; reads `base_results/q2/*.csv` if present) and **How it works**.
+
+## Distribution-free runtime bounds (Chebyshev–Cantelli)
+
+`experiments/runtime_bounds.py` checks, on held-out jobs, the upper runtime bound obtained from the
+Random Forest's conditional mean m(x) and variance v(x) through Cantelli's one-sided Chebyshev inequality:
+
+    P( S >= m(x) + sqrt(v(x)) * sqrt((1 - d) / d) | x ) <= d      for any runtime distribution
+
+It compares this bound with Gaussian, log-normal and empirical-quantile bounds at d = 10%, 5% and 1%,
+overall and within each job type, and bounds the irreducible SLA floor P(S > T).
+
+```bash
+python experiments/runtime_bounds.py                                   # synthetic workloads only
+python experiments/runtime_bounds.py path/to/batch_task.csv --cache trace_cache.npz   # + Alibaba days 2-7
+```
+
+Results are written to `base_results/q2/runtime_bounds.csv` and `floor_bounds.csv`.
+Policies `c12`, `c12_noC1`, `c12_noC2` are the C1 + C2 planner (and its ablations) used in the conference paper.
